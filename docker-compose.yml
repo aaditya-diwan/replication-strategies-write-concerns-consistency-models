@@ -1,0 +1,146 @@
+version: '3.8'
+
+services:
+  mongo1:
+    image: mongo:6.0
+    container_name: mongo1
+    ports:
+      - "27017:27017"
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo1_data:/data/db
+    networks:
+      - mongo-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  mongo2:
+    image: mongo:6.0
+    container_name: mongo2
+    ports:
+      - "27018:27017"
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo2_data:/data/db
+    networks:
+      - mongo-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  mongo3:
+    image: mongo:6.0
+    container_name: mongo3
+    ports:
+      - "27019:27017"
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo3_data:/data/db
+    networks:
+      - mongo-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  mongo-setup:
+    image: mongo:6.0
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_healthy
+      mongo3:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: [
+      "mongosh", "--host", "mongo1",
+      "--eval",
+      "rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'mongo1'}, {_id: 1, host: 'mongo2'}, {_id: 2, host: 'mongo3'}]})"
+    ]
+    networks:
+      - mongo-network
+
+  setup-db:
+    image: python:3.9-slim-buster
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_healthy
+      mongo3:
+        condition: service_healthy
+    volumes:
+      - ./setup_database.py:/setup_database.py
+      - ./requirements.txt:/requirements.txt
+    networks:
+      - mongo-network
+    command: >
+        bash -c "
+          python -m venv /venv && 
+          . /venv/bin/activate && 
+          pip install --no-cache-dir -r /requirements.txt && 
+          python /setup_database.py
+        "
+
+  replication-strategies:
+    image: python:3.9-slim-buster
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_healthy
+      mongo3:
+        condition: service_healthy
+    volumes:
+      - ./replication_strategies.py:/replication_strategies.py
+      - ./requirements.txt:/requirements.txt
+    networks:
+      - mongo-network
+    command: >
+        bash -c "
+          python -m venv /venv && 
+          . /venv/bin/activate && 
+          pip install --no-cache-dir -r /requirements.txt && 
+          python /replication_strategies.py
+        "
+
+  consistency-model:
+    image: python:3.9-slim-buster
+    depends_on:
+      mongo1:
+        condition: service_healthy
+      mongo2:
+        condition: service_healthy
+      mongo3:
+        condition: service_healthy
+    volumes:
+      - ./consistency_model.py:/consistency_model.py
+      - ./requirements.txt:/requirements.txt
+    networks:
+      - mongo-network
+    command: >
+      bash -c "
+        python -m venv /venv && 
+        . /venv/bin/activate && 
+        pip install --no-cache-dir -r /requirements.txt && 
+        python /consistency_model.py
+      "
+
+volumes:
+  mongo1_data:
+  mongo2_data:
+  mongo3_data:
+
+networks:
+  mongo-network:
+    driver: bridge
